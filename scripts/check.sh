@@ -16,6 +16,9 @@ if [ "$lines" -gt 200 ]; then
 fi
 if command -v shellcheck >/dev/null 2>&1; then
   shellcheck .claude/hooks/*.sh scripts/*.sh tests/*.sh
+  echo "shellcheck: ок"
+else
+  echo "shellcheck не установлен — пропускаю (brew install shellcheck или apt install shellcheck)"
 fi
 
 # Ваши проверки — ниже.
