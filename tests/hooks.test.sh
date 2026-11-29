@@ -64,23 +64,35 @@ expect 2 "приватный ключ"              scan-secrets.sh "$(file_edit
 expect 0 ".env.example не проверяем"   scan-secrets.sh "$(file_edit "$tmp/.env.example")"
 expect 0 "файла нет"                   scan-secrets.sh "$(file_edit "$tmp/missing.ts")"
 
-# check-before-stop: отдельный временный проект со своим scripts/check.sh
+# check-before-stop: отдельный временный проект со своим scripts/check.sh.
+# Проверка падает, пока снаружи проекта лежит файл-флажок: так поведение меняется без правок в репозитории.
 proj="$tmp/proj"
+flag="$tmp/check-fails"
 mkdir -p "$proj/scripts"
 git -C "$proj" init -q
-printf '#!/usr/bin/env bash\nexit 1\n' > "$proj/scripts/check.sh"
+printf '#!/usr/bin/env bash\n[ -e "%s" ] && exit 1\nexit 0\n' "$flag" > "$proj/scripts/check.sh"
 chmod +x "$proj/scripts/check.sh"
 stop_json='{"hook_event_name": "Stop", "stop_hook_active": false}'
+commit() { git -C "$proj" add -A && git -C "$proj" -c user.name=test -c user.email=test@example.com commit -qm "$1"; }
 
-expect 2 "изменения есть, проверка упала"   check-before-stop.sh "$stop_json" CLAUDE_PROJECT_DIR="$proj"
-expect 0 "повторная остановка не блокирует" check-before-stop.sh '{"stop_hook_active": true}' CLAUDE_PROJECT_DIR="$proj"
-expect 0 "SKIP_STOP_CHECK=1"                check-before-stop.sh "$stop_json" CLAUDE_PROJECT_DIR="$proj" SKIP_STOP_CHECK=1
-printf '#!/usr/bin/env bash\nexit 0\n' > "$proj/scripts/check.sh"
-expect 0 "изменения есть, проверка прошла"  check-before-stop.sh "$stop_json" CLAUDE_PROJECT_DIR="$proj"
-printf '#!/usr/bin/env bash\nexit 1\n' > "$proj/scripts/check.sh"
-git -C "$proj" add -A
-git -C "$proj" -c user.name=test -c user.email=test@example.com commit -qm init
-expect 0 "изменений нет — не проверяем"    check-before-stop.sh "$stop_json" CLAUDE_PROJECT_DIR="$proj"
+touch "$flag"
+expect 2 "изменения есть, проверка упала"        check-before-stop.sh "$stop_json" CLAUDE_PROJECT_DIR="$proj"
+expect 0 "повторная остановка не блокирует"      check-before-stop.sh '{"stop_hook_active": true}' CLAUDE_PROJECT_DIR="$proj"
+expect 0 "SKIP_STOP_CHECK=1"                     check-before-stop.sh "$stop_json" CLAUDE_PROJECT_DIR="$proj" SKIP_STOP_CHECK=1
+rm -f "$flag"
+expect 0 "изменения есть, проверка прошла"       check-before-stop.sh "$stop_json" CLAUDE_PROJECT_DIR="$proj"
+
+commit init
+touch "$flag"
+expect 2 "всё закоммичено, коммит не проверен"   check-before-stop.sh "$stop_json" CLAUDE_PROJECT_DIR="$proj"
+rm -f "$flag"
+expect 0 "коммит не проверен, проверка прошла"   check-before-stop.sh "$stop_json" CLAUDE_PROJECT_DIR="$proj"
+touch "$flag"
+expect 0 "коммит уже проверен — не проверяем"    check-before-stop.sh "$stop_json" CLAUDE_PROJECT_DIR="$proj"
+printf 'x\n' > "$proj/a.txt"
+commit second
+expect 2 "новый коммит после проверки"           check-before-stop.sh "$stop_json" CLAUDE_PROJECT_DIR="$proj"
+rm -f "$flag"
 
 if [ "$fails" -gt 0 ]; then
   echo "Хуки: не прошло $fails из $total"
