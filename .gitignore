@@ -1,0 +1,11 @@
+# Секреты
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+secrets/
+
+# Личные настройки Claude Code, не для репозитория
+CLAUDE.local.md
+.claude/settings.local.json
